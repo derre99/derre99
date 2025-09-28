@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Comparador de precios - versión con ajustes</title>
+<style>
+  body { font-family: system-ui, Arial; max-width: 980px; margin: 18px auto; padding: 12px; line-height:1.45;}
+  h1 { font-size: 22px; margin-bottom: 10px; }
+  nav { display: flex; margin-bottom: 12px; gap:6px; }
+  nav button { flex:1; padding:10px; cursor:pointer; border:1px solid #ccc; background:#eee; font-weight:600; border-radius:6px; }
+  nav button.active { background:#ddd; }
+  section { display:none; border: 1px solid #ddd; padding: 12px; border-radius: 8px; background:#fbfbfb; }
+  section.active { display:block; }
+  input, select, button { padding:8px; margin:6px 6px 6px 0; font-size:14px; border-radius:6px; border:1px solid #ccc; }
+  button[type="button"] { background: #f5f5f5; }
+  table { width:100%; border-collapse: collapse; margin-top:10px; }
+  th, td { border:1px solid #eee; padding:8px; text-align:left; font-size:14px; }
+  .small { font-size:13px; color:#555; }
+  ul { margin:6px 0 12px 16px; padding:0; }
+  .muted { color:#666; font-size:13px; }
+  .actions { margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; }
+  .btn-danger { background:#ffecec; border:1px solid #f0b4b4; color:#900; }
+  .inline-btn { background:#fff; border:1px solid #ddd; padding:4px 8px; border-radius:6px; cursor:pointer; }
+  .checkbox-list label { display:block; margin:6px 0; }
+</style>
+</head>
+<body>
+  <h1>Comparador de precios</h1>
+  <nav>
+    <button id="tab-lista" class="active" type="button">🛒 Lista</button>
+    <button id="tab-precios" type="button">💰 Precios</button>
+    <button id="tab-ajustes" type="button">⚙️ Ajustes</button>
+  </nav>
+
+  <!-- Pestaña: Lista -->
+  <section id="sec-lista" class="active">
+    <h2>Lista de la compra</h2>
+    <div>
+      <label for="product-select" class="muted">Producto:</label>
+      <select id="product-select"></select>
+      <label for="product-qty" class="muted">Cant.</label>
+      <input id="product-qty" type="number" min="1" value="1" style="width:80px" />
+      <button id="add-to-list" type="button">Añadir</button>
+    </div>
+
+    <div id="shopping-list-display" class="small" style="margin-top:12px"></div>
+
+    <div class="actions">
+      <button id="compare" type="button">Comparar precios</button>
+      <button id="clear-list-btn" type="button" class="btn-danger">Vaciar lista</button>
+    </div>
+
+    <div id="results-area" style="margin-top:15px"></div>
+  </section>
+
+  <!-- Pestaña: Precios -->
+  <section id="sec-precios">
+    <h2>Gestión de precios (local)</h2>
+    <div>
+      <select id="price-super-select"></select>
+      <select id="price-product-select"></select>
+      <input id="price-value" type="number" step="0.01" placeholder="Precio" style="width:110px" />
+      <button id="add-price" type="button">Añadir / actualizar precio</button>
+    </div>
+    <div id="price-list" style="margin-top:12px"></div>
+  </section>
+
+  <!-- Pestaña: Ajustes -->
+  <section id="sec-ajustes">
+    <h2>Supermercados disponibles</h2>
+    <p class="small">Marca solo los supermercados a los que puedes ir. Los cálculos se harán solo con esos.</p>
+    <div id="supermarket-options" class="checkbox-list"></div>
+  </section>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+
+  /* --- Datos iniciales precargados --- */
+  const data = {
+    supermarkets: ['Mercadona','Carrefour','Lidl'],
+    prices: {
+      'leche 1l': { name: 'Leche 1L', prices: { 'Mercadona': 0.95, 'Carrefour': 1.05, 'Lidl': 0.89 } },
+      'pan de molde': { name: 'Pan de molde', prices: { 'Mercadona': 1.25, 'Carrefour': 1.30 } },
+      'huevos 12': { name: 'Huevos 12', prices: { 'Mercadona': 2.10, 'Lidl': 1.99 } },
+      'aceite 1l': { name: 'Aceite 1L', prices: { 'Carrefour': 3.50, 'Mercadona': 3.45 } }
+    }
+  };
+
+  let shoppingList = [];
+  let enabledSupers = new Set(data.supermarkets); // todos activos por defecto
+
+  function money(n){ return (Number(n)||0).toFixed(2) + ' €'; }
+
+  /* --- Tabs --- */
+  function showTab(name){
+    document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('section').forEach(s=>s.classList.remove('active'));
+    document.getElementById('tab-'+name).classList.add('active');
+    document.getElementById('sec-'+name).classList.add('active');
+  }
+  document.getElementById('tab-lista').onclick=()=>showTab('lista');
+  document.getElementById('tab-precios').onclick=()=>showTab('precios');
+  document.getElementById('tab-ajustes').onclick=()=>showTab('ajustes');
+
+  /* --- Render --- */
+  function renderProductSelects(){
+    const sel1=document.getElementById('product-select');
+    const sel2=document.getElementById('price-product-select');
+    sel1.innerHTML=''; sel2.innerHTML='';
+    Object.keys(data.prices).forEach(k=>{
+      const name=data.prices[k].name;
+      sel1.innerHTML+=`<option value="${k}">${name}</option>`;
+      sel2.innerHTML+=`<option value="${k}">${name}</option>`;
+    });
+  }
+  function renderSuperSelect(){
+    const sel=document.getElementById('price-super-select');
+    sel.innerHTML='';
+    data.supermarkets.forEach(s=> sel.innerHTML+=`<option>${s}</option>`);
+  }
+  function renderPriceList(){
+    const div=document.getElementById('price-list');
+    let html='<table><tr><th>Producto</th>'+data.supermarkets.map(s=>`<th>${s}</th>`).join('')+'</tr>';
+    Object.values(data.prices).forEach(p=>{
+      html+=`<tr><td>${p.name}</td>`;
+      data.supermarkets.forEach(s=>{
+        html+=`<td>${p.prices[s]!=null?money(p.prices[s]):'-'}</td>`;
+      });
+      html+='</tr>';
+    });
+    html+='</table>';
+    div.innerHTML=html;
+  }
+  function renderShoppingList(){
+    const div=document.getElementById('shopping-list-display');
+    if(shoppingList.length===0){ div.innerHTML='<em>No hay productos.</em>'; return; }
+    let html='<ul>';
+    shoppingList.forEach((it,i)=> html+=`<li>${data.prices[it.productKey].name} × ${it.qty} <button data-idx="${i}" class="remove-btn">❌</button></li>`);
+    html+='</ul>';
+    div.innerHTML=html;
+  }
+  function renderSuperOptions(){
+    const div=document.getElementById('supermarket-options');
+    div.innerHTML='';
+    data.supermarkets.forEach(s=>{
+      const checked=enabledSupers.has(s)?'checked':'';
+      div.innerHTML+=`<label><input type="checkbox" value="${s}" ${checked}> ${s}</label>`;
+    });
+    // evento
+    div.querySelectorAll('input[type=checkbox]').forEach(chk=>{
+      chk.onchange=()=>{
+        if(chk.checked) enabledSupers.add(chk.value); else enabledSupers.delete(chk.value);
+      };
+    });
+  }
+
+  /* --- Acciones lista --- */
+  document.getElementById('add-to-list').onclick=()=>{
+    const key=document.getElementById('product-select').value;
+    const qty=Math.max(1,parseInt(document.getElementById('product-qty').value)||1);
+    const existing=shoppingList.find(i=>i.productKey===key);
+    if(existing) existing.qty+=qty; else shoppingList.push({productKey:key, qty});
+    renderShoppingList();
+  };
+  document.getElementById('shopping-list-display').onclick=(ev)=>{
+    if(ev.target.classList.contains('remove-btn')){
+      const idx=parseInt(ev.target.dataset.idx);
+      shoppingList.splice(idx,1);
+      renderShoppingList();
+    }
+  };
+  document.getElementById('clear-list-btn').onclick=()=>{
+    if(confirm('Vaciar lista?')){ shoppingList=[]; renderShoppingList(); document.getElementById('results-area').innerHTML=''; }
+  };
+
+  /* --- Precios --- */
+  document.getElementById('add-price').onclick=()=>{
+    const sup=document.getElementById('price-super-select').value;
+    const prodKey=document.getElementById('price-product-select').value;
+    const val=Number(document.getElementById('price-value').value);
+    if(!val||val<=0) return alert('Precio inválido');
+    data.prices[prodKey].prices[sup]=val;
+    renderPriceList();
+  };
+
+  /* --- Comparar --- */
+  document.getElementById('compare').onclick=()=>{
+    if(shoppingList.length===0) return alert('Añade productos.');
+    const results=[]; const plan={};
+    const activeSupers=Array.from(enabledSupers);
+
+    // Totales si compras TODO en un super
+    const singleTotals={};
+    activeSupers.forEach(s=> singleTotals[s]={ok:true,total:0,missing:[]});
+
+    shoppingList.forEach(item=>{
+      const entry=data.prices[item.productKey];
+      let best=Infinity,bestSup=null;
+      activeSupers.forEach(s=>{
+        const unit=entry.prices[s];
+        if(unit!=null){ 
+          const total=unit*item.qty;
+          if(total<best){ best=total; bestSup=s; }
+          singleTotals[s].total+=total;
+        } else { singleTotals[s].ok=false; singleTotals[s].missing.push(entry.name); }
+      });
+      if(bestSup){
+        results.push({name:entry.name, qty:item.qty, bestSup, best});
+        if(!plan[bestSup]) plan[bestSup]={items:[], total:0};
+        plan[bestSup].items.push({name:entry.name, qty:item.qty, total:best});
+        plan[bestSup].total+=best;
+      } else results.push({name:entry.name, qty:item.qty, bestSup:null});
+    });
+
+    let html='<h3>Por producto</h3><table><tr><th>Producto</th><th>Cant.</th><th>Mejor super</th><th>Total</th></tr>';
+    results.forEach(r=>{
+      if(!r.bestSup) html+=`<tr><td>${r.name}</td><td>${r.qty}</td><td colspan=2>❌ Sin precio</td></tr>`;
+      else html+=`<tr><td>${r.name}</td><td>${r.qty}</td><td>${r.bestSup}</td><td>${money(r.best)}</td></tr>`;
+    });
+    html+='</table>';
+
+    html+='<h3>Plan optimizado</h3>';
+    let grand=0;
+    for(const s in plan){ grand+=plan[s].total;
+      html+=`<p><strong>${s}</strong> — Total ${money(plan[s].total)}</p><ul>`;
+      plan[s].items.forEach(it=> html+=`<li>${it.name} × ${it.qty} → ${money(it.total)}</li>`);
+      html+='</ul>';
+    }
+    html+=`<p><strong>Total global optimizado: ${money(grand)}</strong></p>`;
+
+    html+='<h3>Si compras TODO en un solo supermercado</h3>';
+    activeSupers.forEach(s=>{
+      if(singleTotals[s].ok) html+=`<p><strong>${s}</strong>: ${money(singleTotals[s].total)}</p>`;
+      else html+=`<p><strong>${s}</strong>: no cubre todos (faltan: ${singleTotals[s].missing.join(', ')})</p>`;
+    });
+
+    document.getElementById('results-area').innerHTML=html;
+  };
+
+  /* --- Init --- */
+  renderProductSelects();
+  renderSuperSelect();
+  renderPriceList();
+  renderShoppingList();
+  renderSuperOptions();
+
+});
+</script>
+</body>
+</html>
